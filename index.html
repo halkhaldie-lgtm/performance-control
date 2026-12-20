@@ -167,6 +167,11 @@ table.nosticky th{position:static!important}
 :root[data-theme="dark"] .hdr-tools .b{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.2)}
 :root[data-theme="dark"] .hdr-tools .b:hover{background:rgba(255,255,255,.2)}
 :root[data-theme="dark"] #st{color:#ffc9c9}:root[data-theme="dark"] #st.on{color:#c9ffe0}
+
+/* crosshair highlight: soft overlay (background-image) so cell colours and text stay visible */
+main table tbody tr.hl-r>td,main table tbody td.hl-c{background-image:linear-gradient(rgba(59,130,246,.10),rgba(59,130,246,.10))!important}
+main table tbody td.hl-cur{background-image:linear-gradient(rgba(59,130,246,.22),rgba(59,130,246,.22))!important;box-shadow:inset 0 0 0 1px rgba(59,130,246,.55)}
+main table th.hl-h{box-shadow:inset 0 -3px 0 #60a5fa}
 </style></head><body>
 <header><h1>Performance Contact Center<small>Agent attendance &amp; conduct monitoring</small></h1>
 <nav id="nav"></nav><div class="hdr-tools"><span id="st"></span><button class="b" id="th">◐ Theme</button><button class="b" id="pw">🔑 Password</button><button class="b" id="so">Sign out</button></div></header>
@@ -178,6 +183,19 @@ let MEN='',DB=null,ME=null,LOADED={},LOGS=null,USER_ROLE='editor';
 try{const r=localStorage.getItem('pcc_v1');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
 const save=()=>{if(DB)return;try{localStorage.setItem('pcc_v1',JSON.stringify(S))}catch(e){}};
 const $=q=>document.querySelector(q);
+(function(){let cur=null,rows=[],cols=[],hd=null;
+  const clr=()=>{rows.forEach(x=>x.classList.remove('hl-r'));cols.forEach(x=>x.classList.remove('hl-c'));if(cur)cur.classList.remove('hl-cur');if(hd)hd.classList.remove('hl-h');cur=null;rows=[];cols=[];hd=null};
+  document.addEventListener('mouseover',e=>{
+    const td=e.target.closest&&e.target.closest('main table tbody td');
+    if(!td){if(cur)clr();return}
+    if(td===cur&&cur.isConnected)return;
+    clr();const tr=td.parentElement,tb=tr.parentElement,tbl=tb.closest('table');
+    if(td.colSpan>1)return;
+    const ix=Array.prototype.indexOf.call(tr.cells,td);
+    tr.classList.add('hl-r');rows=[tr];cur=td;td.classList.add('hl-cur');
+    Array.prototype.forEach.call(tb.rows,r=>{const c=r.cells[ix];if(c&&c!==td&&c.colSpan===1){c.classList.add('hl-c');cols.push(c)}});
+    const th=tbl.tHead&&tbl.tHead.rows[0]&&tbl.tHead.rows[0].cells[ix];if(th){th.classList.add('hl-h');hd=th}});
+  document.addEventListener('mouseleave',clr)})();
 const pad=n=>String(n).padStart(2,'0');
 const hms=s=>pad(Math.floor(s/3600)%24)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
 const dmy=d=>d.split('-').reverse().join('/');
