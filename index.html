@@ -172,7 +172,7 @@ table.nosticky th{position:static!important}
 <nav id="nav"></nav><div class="hdr-tools"><span id="st"></span><button class="b" id="th">◐ Theme</button><button class="b" id="pw">🔑 Password</button><button class="b" id="so">Sign out</button></div></header>
 <main id="app"></main>
 <script>
-const LIM={grace:300,emerg:180,brk:43*60,work:300,cna:6,shift:8*3600,appt:120,lastBrk:900,lastWork:300,recv:5,earlyTol:270,fullHr:300};
+const LIM={grace:300,emerg:180,brk:43*60,work:300,cna:5,hold:180,holdTot:1200,shift:8*3600,appt:120,lastBrk:900,lastWork:300,recv:4,earlyTol:270,fullHr:300};
 let S={days:{},idx:{},shifts:{},ex:{},man:{},cfg:{exempt:['Dari Alshammari','Hatem Rashed','Walid Ibrahim','Abdulaziz Jasem','Hawara Abbas']}},tab='dash',date='',month='';const FB_CONFIG={apiKey:"AIzaSyC5wAmajiFgKEAfi4Ay0ZA1QGL-KS4K9zo",authDomain:"performance-control-ab7f9.firebaseapp.com",projectId:"performance-control-ab7f9",storageBucket:"performance-control-ab7f9.firebasestorage.app",messagingSenderId:"599359001764",appId:"1:599359001764:web:8ae96947247d8036b60231"};
 let MEN='',DB=null,ME=null,LOADED={},LOGS=null,USER_ROLE='editor';
 try{const r=localStorage.getItem('pcc_v1');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
@@ -244,6 +244,7 @@ function importFile(f){
   const rd=new FileReader();rd.onload=e=>{
     const wb=XLSX.read(e.target.result,{type:'array'});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true});
     const hi=rows.findIndex(r=>String(r[0]||'').trim()==='Agent Name');if(hi<0){alert('Header not found');return}
+    if(rows[hi].some(c=>/^hold\s*time/i.test(String(c||'').trim()))){importHold(rows,hi,f);return}
     const ag={},seenR={};
     rows.slice(hi+1).forEach(r=>{
       if(!r[0]||!r[3])return;const t=pt(r[3]);if(!t)return;
@@ -262,15 +263,38 @@ function importFile(f){
     const apply=async(keep,mode)=>{for(const d of keep){
         let data=ag[d],tag='Import';const had=S.idx[d];
         if(mode==='merge'&&had){await loadMonth(d.slice(0,7));const old=S.days[d]||{},add=Object.keys(ag[d]).filter(n=>!old[n]);if(!add.length)continue;data=Object.assign({},ag[d],old);tag='Import (new agents only, +'+add.length+')'}
-        S.days[d]=data;S.idx[d]={a:Object.keys(data).length,t:Date.now(),f:(mode==='merge'&&had?(had.f?had.f+' + ':'')+(f.name||'file'):f.name||''),p:had?had.p||0:0,v:(mode==='merge'&&had)?(had.v||1):2};
+        if(mode!=='merge'&&had&&S.days[d]){Object.keys(data).forEach(n=>{const oh=((S.days[d]||{})[n]||[]).filter(e=>e[1]==='H');if(oh.length)data[n]=data[n].concat(oh)})}
+        S.days[d]=data;S.idx[d]={a:Object.keys(data).length,t:Date.now(),f:(mode==='merge'&&had?(had.f?had.f+' + ':'')+(f.name||'file'):f.name||''),p:had?had.p||0:0,h:had?had.h||0:0,v:(mode==='merge'&&had)?(had.v||1):2};
         await saveDay(d);logA(tag,dmy(d)+' \u00b7 '+(f.name||'file')+' \u00b7 '+S.idx[d].a+' agents')}
       if(keep.length){await saveIdx();date=(WANT&&keep.includes(WANT))?WANT:keep[keep.length-1];month=date.slice(0,7);tab='dash'}WANT=null;render()};
     if(dup.length)ask(dup,ag,apply,ds);else apply(ds,'replace');
   };rd.readAsArrayBuffer(f)}
 
+async function importHold(rows,hi,f){
+  const H=rows[hi].map(c=>String(c||'').trim().toLowerCase()),ci=k=>H.findIndex(x=>x.startsWith(k));
+  const iN=ci('agent name'),iS=ci('call start'),iH=ci('hold time');
+  if(iN<0||iS<0||iH<0){alert('Agent Detail columns not found (Agent Name / Call Start Time / Hold Time).');return}
+  const hd={},seen={};
+  rows.slice(hi+1).forEach(r=>{if(!r[iN]||!r[iS])return;const t=pt(r[iS]);if(!t)return;seen[t[0]]=1;const h=pd(r[iH]);if(h<=0)return;
+    const nm=String(r[iN]).trim(),dd=hd[t[0]]=hd[t[0]]||{};(dd[nm]=dd[nm]||[]).push([t[1],'H','',h])});
+  const ds=Object.keys(seen).sort();
+  if(!ds.length){alert('No valid rows');return}
+  if(WANT&&!ds.includes(WANT)){alert('This file has no data for '+dmy(WANT)+'.\nIt contains: '+ds.map(dmy).join(', ')+'.\nNothing was imported.');WANT=null;return}
+  const msg=[];let last='';
+  for(const d of ds){
+    if(!S.idx[d]){msg.push(dmy(d)+': import the Agent State Detail report for this date first.');continue}
+    await loadMonth(d.slice(0,7));const day=S.days[d]||{},map={};
+    Object.keys(day).forEach(n=>{map[nz(n)]=n;day[n]=day[n].filter(e=>e[1]!=='H')});
+    let ok=0;const miss=[];
+    Object.keys(hd[d]||{}).forEach(n=>{const rn=map[nz(n)];if(!rn){miss.push(n);return}day[rn]=day[rn].concat(hd[d][n]);ok++});
+    S.days[d]=day;S.idx[d].h=1;S.idx[d].t=Date.now();await saveDay(d);last=d;
+    logA('Import hold',dmy(d)+' · '+(f.name||'file')+' · '+ok+' agents with hold');
+    msg.push(dmy(d)+': hold imported ('+ok+' agents with hold)'+(miss.length?' · not in State report: '+miss.join(', '):''))}
+  await saveIdx();if(last){date=last;month=last.slice(0,7);tab='dash'}WANT=null;alert(msg.join('\n'));render()}
+
 let WANT=null;
 const exOn=v=>v===1||!!(v&&v.e===1);
-const VN={late:'Late arrival',emerg:'Emergency',brk:'Break overrun',work:'Work overrun',cna:'Call No Answer',appt:'Appointment confirmation >2 min',lbrk:'Break in last 15 min',lwork:'Work in last 5 min',recv:'Talking 5+ (0–3 sec)',early:'Early logout'};
+const VN={late:'Late arrival',emerg:'Emergency',brk:'Break overrun',work:'Work overrun',cna:'Call No Answer',hold:'Hold >3 min',holdt:'Hold total >20 min',appt:'Appointment confirmation >2 min',lbrk:'Break in last 15 min',lwork:'Work in last 5 min',recv:'Talking 4+ (0–3 sec)',early:'Early logout'};
 function openNote(k){
   const [d,n,t]=k.split('|'),cur=S.ex[k],on=exOn(cur),note=(cur&&cur.n)||'';
   const m=document.createElement('div');m.id='mdl';m.dataset.k=k;m.style.cssText=MS;
@@ -318,13 +342,13 @@ const agentsOf=d=>[...new Set([...Object.keys(S.days[d]||{}),...Object.keys(S.ma
 const daysIn=m=>[...new Set([...Object.keys(S.days),...Object.keys(S.man).map(k=>k.slice(0,10))])].filter(d=>d.startsWith(m)).sort();
 function finish(o){const ex=isExempt(o.name);o.exempt=ex;
   o.brkV=o.brk>LIM.brk;o.workV=!ex&&o.work>LIM.work;o.emV=!ex&&o.em.n>0;
-  o.apptV=!ex&&o.appt>0;o.lbrkV=o.lbrk.length>0;o.lworkV=!ex&&o.lwork.length>0;o.recvV=rcnt(o)>=LIM.recv;o.earlyV=!ex&&o.hasLogin&&!o.outEm&&o.out!=null&&o.out<o.shift+LIM.shift-LIM.earlyTol&&(o.out%3600)>=LIM.fullHr;return o}
+  o.apptV=!ex&&o.appt>0;o.holdV=o.holdN>0;o.holdtV=o.holdT>LIM.holdTot;o.lbrkV=o.lbrk.length>0;o.lworkV=!ex&&o.lwork.length>0;o.recvV=rcnt(o)>=LIM.recv;o.earlyV=!ex&&o.hasLogin&&!o.outEm&&o.out!=null&&o.out<o.shift+LIM.shift-LIM.earlyTol&&(o.out%3600)>=LIM.fullHr;return o}
 function manualCalc(dt,name,m){
   const sh=tosec(S.shifts[dt+'|'+name]),shift=sh!=null?sh:(tosec(m.shift)||0),login=tosec(m.login),first=tosec(m.first);
   const ref=first!=null?first:login,late=ref!=null&&shift?Math.max(0,ref-shift):0;let out=tosec(m.out);if(out!=null&&m.outNext)out+=86400;
   return finish({name,login:login||0,shift,hasLogin:login!=null,auto:false,first:ref,late,lateV:late>LIM.grace,
     em:{n:m.emN||0,s:(m.emM||0)*60},brk:(m.brk||0)*60,work:(m.work||0)*60,cna:m.cna||0,out,recv:{1:m.recv||0},rt:[],
-    appt:m.appt||0,apptT:[],emT:[],emShort:[],lbrk:m.lbrk?['manual']:[],lbrkD:[],lworkD:[],lwork:m.lwork?['manual']:[],manual:true,note:m.note||''})}
+    appt:m.appt||0,holdN:m.holdN||0,holdT:(m.holdM||0)*60,holdL:[],apptT:[],emT:[],emShort:[],lbrk:m.lbrk?['manual']:[],lbrkD:[],lworkD:[],lwork:m.lwork?['manual']:[],manual:true,note:m.note||''})}
 function calc(dt,name){
   if(S.man[dt+'|'+name])return manualCalc(dt,name,S.man[dt+'|'+name]);
   const ev=getEvents(dt,name);
@@ -334,7 +358,7 @@ function calc(dt,name){
   const targetCheckTime=li?(fr?fr[0]:login):null; // no login that day = shift started the previous day: no lateness
   const late=targetCheckTime!=null?Math.max(0,targetCheckTime-shift):0;
   const o={name,login,shift,hasLogin:!!li,auto:sh==null,first:targetCheckTime,late,lateV:late>LIM.grace,
-    em:{n:0,s:0},brk:0,work:0,cna:0,out:null,recv:{},rt:[],appt:0,apptT:[],emT:[],emShort:[],lbrk:[],lwork:[],lbrkD:[],lworkD:[]};
+    em:{n:0,s:0},brk:0,work:0,cna:0,out:null,recv:{},rt:[],appt:0,holdN:0,holdT:0,holdL:[],apptT:[],emT:[],emShort:[],lbrk:[],lwork:[],lbrkD:[],lworkD:[]};
   ev.forEach((e,i)=>{
     if(e[1]==='O'){if(li&&e[0]<login)return;const nx=ev.slice(i+1).find(x=>x[1]==='I'),isEm=/emergency/i.test(e[2]);
       if(!nx){o.out=e[0];if(isEm){o.em.n++;o.emT.push(hms(e[0])+' → no return today')}return}
@@ -345,7 +369,8 @@ function calc(dt,name){
       if(/^break/i.test(e[2])){o.brk+=e[3];if(li&&e[0]>=endS-LIM.lastBrk&&e[0]<=endS){o.lbrk.push(hms(e[0]));o.lbrkD.push(e[3])}}
       else if(/^work$/i.test(e[2])){o.work+=e[3];if(li&&e[0]>=endS-LIM.lastWork&&e[0]<=endS){o.lwork.push(hms(e[0]));o.lworkD.push(e[3])}}
       else if(/no[\s-]*answer|not[\s-]*answered/i.test(e[2])&&e[3]>LIM.cna)o.cna++;
-      else if(/appointment/i.test(e[2])&&e[3]>LIM.appt){o.appt++;o.apptT.push(hms(e[0])+' ('+formatDuration(mn(e[3]))+')')}}});
+      else if(/appointment/i.test(e[2])&&e[3]>LIM.appt){o.appt++;o.apptT.push(hms(e[0])+' ('+formatDuration(mn(e[3]))+')')}}
+    else if(e[1]==='H'){o.holdT+=e[3];if(e[3]>LIM.hold){o.holdN++;o.holdL.push(hms(e[0])+' ('+durFull(e[3])+')')}}});
   if(o.out==null&&li&&isOpen(dt,name)){const t=rawEv(addDays(dt,1),name).find(x=>x[1]==='O'&&/end\s*of\s*shift/i.test(x[2]));if(t){o.out=t[0]+86400;o.outNext=true}}
   rawEv(dt,name).forEach(e=>{if(e[1]==='T'){o.recv[e[3]]=(o.recv[e[3]]||0)+1;o.rt.push(hms(e[0])+' ('+e[3]+'s)')}});
   return finish(o)}
@@ -359,13 +384,15 @@ function viol(dt,o){
   if(o.brkV)v.push({t:'brk',l:'Break overrun',v:formatDuration(mn(o.brk-LIM.brk))+' over'});
   if(o.workV)v.push({t:'work',l:'Work overrun',v:formatDuration(mn(o.work-LIM.work))+' over'});
   if(o.cna)v.push({t:'cna',l:'Call No Answer',v:o.cna+' call(s)'});
+  if(o.holdV)v.push({t:'hold',l:'Hold >3 min',v:o.holdN+' call(s): '+o.holdL.join(', ')});
+  if(o.holdtV)v.push({t:'holdt',l:'Hold total >20 min',v:durFull(o.holdT)});
   if(o.apptV)v.push({t:'appt',l:'Appointment confirmation >2 min',v:o.apptT.length?o.apptT.join(', '):o.appt+' call(s)'});
   if(o.lbrkV)v.push({t:'lbrk',l:'Break in last 15 min',v:restrList(o.lbrk,o.lbrkD)});
   if(o.lworkV)v.push({t:'lwork',l:'Work in last 5 min',v:restrList(o.lwork,o.lworkD)});
   if(o.earlyV)v.push({t:'early',l:'Early logout',v:'left '+hms(o.out)+' · shift ends '+hms(o.shift+LIM.shift)+' ('+durFull(o.shift+LIM.shift-o.out)+' early)'});
   if(o.recvV)v.push({t:'recv',l:'Talking '+LIM.recv+'+ (0–3 sec)',v:rcnt(o)+' calls'+(o.rt.length?': '+o.rt.join(', '):'')});
   return v}
-const TY=[['late','Late'],['emerg','Emergency'],['brk','Break'],['work','Work'],['cna','Call No Answer'],['appt','Appointment'],['lbrk','Break last 15'],['lwork','Work last 5'],['recv','Talking (0–3 sec)'],['early','Early logout']];
+const TY=[['late','Late'],['emerg','Emergency'],['brk','Break'],['work','Work'],['cna','Call No Answer'],['hold','Hold >3 min'],['holdt','Hold total >20 min'],['appt','Appointment'],['lbrk','Break last 15'],['lwork','Work last 5'],['recv','Talking (0–3 sec)'],['early','Early logout']];
 
 const emDur=g=>g<60?g+' sec':formatDuration(mn(g));
 const emTxt=o=>o.em.n?o.em.n+' / '+emDur(o.em.s):'0';
@@ -402,24 +429,26 @@ function dash(){
     ${cell(date,o,'brk',o.brkV,formatDuration(mn(o.brk)))}
     ${o.exempt?mcell(formatDuration(mn(o.work)),'Exempt – not counted'):cell(date,o,'work',o.workV,formatDuration(mn(o.work)))}
     ${cell(date,o,'cna',o.cna,o.cna)}
+    ${cell(date,o,'hold',o.holdV,o.holdN,'v',o.holdL.join(', '))}${cell(date,o,'holdt',o.holdtV,formatDuration(mn(o.holdT)),'v','Total hold '+durFull(o.holdT))}
     ${o.exempt?mcell(o.appt,o.appt?'Exempt – not counted: '+o.apptT.join(', '):''):cell(date,o,'appt',o.apptV,o.appt,'v',o.apptT.join(', '))}
     <td>${o.lbrkV?rchip(date,o,'lbrk','Break '+o.lbrk[0],restrTip('Break',o.lbrk,o.lbrkD)):''}${o.lworkV?rchip(date,o,'lwork','Work '+o.lwork[0],restrTip('Work',o.lwork,o.lworkD)):''}${o.lbrkV||o.lworkV?'':'<span class="tag">—</span>'}</td>
     ${o.earlyV?cell(date,o,'early',true,formatTimeOut(o.out),'v','Shift ends '+hms(o.shift+LIM.shift)+' · left '+durFull(o.shift+LIM.shift-o.out)+' early'):`<td${o.outNext?' title="Logout taken from the next day\'s report"':''}>${formatTimeOut(o.out)}</td>`}${cell(date,o,'recv',o.recvV,rcnt(o),'received-high',o.rt.join(', '))}<td>${nv(o)?`<span class="chip bad">${nv(o)} open</span>`:'<span class="chip good">Clean</span>'}</td></tr>`}).join('');
   
   const old=S.idx[date]&&(S.idx[date].v||1)<2;
   const oldBanner=old?`<div class="card" style="padding:12px 16px;margin-bottom:12px;background:var(--amb);border-color:transparent;color:var(--ambt);display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>This date was saved with an older version.</b> Talking and Appointment confirmation need the report to be imported again.</span>${USER_ROLE!=='viewer'?'<button class="b p" id="reimp">Re-import this date</button>':''}</div>`:'';
-  return`${oldBanner}<div style="margin-bottom:12px;font-weight:700;font-size:15px;color:var(--pri)">📅 Report Date: ${dmy(date)}</div>
+  const holdBanner=(S.idx[date]&&!S.idx[date].h&&USER_ROLE!=='viewer')?`<div class="card" style="padding:12px 16px;margin-bottom:12px;background:var(--amb);border-color:transparent;color:var(--ambt);display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>Hold data is not imported for this date.</b> Import the Agent Detail report to fill the Hold columns.</span><button class="b p" id="reimp">Import Agent Detail report</button></div>`:'';
+  return`${oldBanner}${holdBanner}<div style="margin-bottom:12px;font-weight:700;font-size:15px;color:var(--pri)">📅 Report Date: ${dmy(date)}</div>
   <div class="kpis"><div class="k"><b>${names.length}</b><span>Agents</span></div>
   <div class="k"><b>${ct(o=>o.lateV)}</b><span>Late arrivals</span></div>
   <div class="k"><b>${ct(o=>o.emV)}</b><span>Emergency</span></div>
   <div class="k"><b>${ct(o=>o.brkV)}</b><span>Break overruns</span></div>
-  <div class="k"><b>${tv}</b><span>Open violations</span></div><div class="k"><b>${ex}</b><span>Excused</span></div><div class="k"><b>${rs.reduce((a,o)=>a+rcnt(o),0)}</b><span>Talking (0–3 sec)</span></div><div class="k"><b>${ct(o=>o.apptV)}</b><span>Appointment >2 min</span></div><div class="k"><b>${ct(o=>o.lbrkV||o.lworkV)}</b><span>Restricted time</span></div></div>
-  <div class="card" style="overflow:visible"><table class="dt"><thead><tr><th>Agent</th><th></th><th>Shift start</th><th>Login</th><th>First active</th><th>Late</th><th>Emergency (count/time)</th><th>Break total</th><th>Work total</th><th>Call no answer</th><th>Appt. confirm &gt;2 min</th><th title="Break in the last 15 min or Work in the last 5 min of the shift">Restricted time</th><th>Logout time</th><th class="c">Talking</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`}
+  <div class="k"><b>${tv}</b><span>Open violations</span></div><div class="k"><b>${ex}</b><span>Excused</span></div><div class="k"><b>${rs.reduce((a,o)=>a+rcnt(o),0)}</b><span>Talking (0–3 sec)</span></div><div class="k"><b>${ct(o=>o.apptV)}</b><span>Appointment >2 min</span></div><div class="k"><b>${ct(o=>o.holdV)}</b><span>Hold >3 min</span></div><div class="k"><b>${ct(o=>o.holdtV)}</b><span>Hold total >20 min</span></div><div class="k"><b>${ct(o=>o.lbrkV||o.lworkV)}</b><span>Restricted time</span></div></div>
+  <div class="card" style="overflow:visible"><table class="dt"><thead><tr><th>Agent</th><th></th><th>Shift start</th><th>Login</th><th>First active</th><th>Late</th><th>Emergency (count/time)</th><th>Break total</th><th>Work total</th><th>Call no answer</th><th title="Number of calls with hold longer than 3 min">Hold &gt;3 min (count)</th><th title="Total hold time above 20 min">Hold total (&gt;20 min)</th><th>Appt. confirm &gt;2 min</th><th title="Break in the last 15 min or Work in the last 5 min of the shift">Restricted time</th><th>Logout time</th><th class="c">Talking</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`}
 
 function monthly(){
   const ds=daysIn(month);
   if(!ds.length)return`<div class="card"><div class="empty">No data for this month.</div></div>`;
-  const A={},allAgents=new Set(),dList={},tkTot={};
+  const A={},allAgents=new Set(),dList={},tkTot={},addN={},addT={};
   ds.forEach(d=>agentsOf(d).forEach(n=>{
     allAgents.add(n);
     const o=calc(d,n);
@@ -427,12 +456,13 @@ function monthly(){
     viol(d,o).forEach(v=>{
       if(!exd(d,n,v.t)){
         A[n]=A[n]||{total:0,types:{late:0,brk:0,work:0,cna:0,emerg:0},rawTypes:{}};
-        const count=(v.t==='cna'?o.cna:v.t==='appt'?o.appt:1);
+        const count=(v.t==='cna'?o.cna:v.t==='appt'?o.appt:v.t==='hold'?o.holdN:1);
         A[n].total+=count;
         A[n].rawTypes[v.t]=(A[n].rawTypes[v.t]||0)+count;
         A[n].types[v.l]=(A[n].types[v.l]||0)+count;
         dList[n]=dList[n]||[];
-        dList[n].push({date:dmy(d),type:v.l,detail:v.v,t:v.t});
+        const nt=(S.ex[ek(d,n,v.t)]||{}).n||'';if(/added/i.test(nt)){addN[n]=(addN[n]||0)+1;(addT[n]=addT[n]||{})[v.t]=(addT[n][v.t]||0)+1}
+        dList[n].push({date:dmy(d),type:v.l,detail:v.v,t:v.t,note:nt});
       }
     })
   }));
@@ -449,7 +479,7 @@ function monthly(){
   const alphaAgents=[...sortedAgents].sort((a,b)=>a.name.localeCompare(b.name));
 
   const mxV=Math.max(1,...sortedAgents.map(a=>a.total));
-  const TN={late:'Late',brk:'Break',work:'Work',cna:'CNA',emerg:'Emergency',appt:'Appt.',lbrk:'Break last 15',lwork:'Work last 5',recv:'Talking (0–3 sec)',early:'Early logout'};
+  const TN={late:'Late',brk:'Break',work:'Work',hold:'Hold >3 min',holdt:'Hold total >20 min',cna:'CNA',emerg:'Emergency',appt:'Appt.',lbrk:'Break last 15',lwork:'Work last 5',recv:'Talking (0–3 sec)',early:'Early logout'};
   const why=a=>Object.entries(a.raw).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>(TN[x[0]]||x[0])+' ×'+x[1]).join(' · ')||'No violations';
   const tRow=(a,i,k)=>`<div class="tp-row"><span class="tp-rank ${k}">${k==='best'?['🥇','🥈','🥉'][i]:i+1}</span><div class="tp-main"><div class="tp-nm">${esc(a.name)}</div><div class="tp-sub">${why(a)}</div><div class="tp-bar"><i class="${k}" style="width:${a.total?Math.max(6,a.total/mxV*100):0}%"></i></div></div><div class="tp-cnt ${k}">${a.total}</div></div>`;
   const tCard=(k,ico,ttl,sub,list)=>`<div class="tp-card ${k}"><div class="tp-hd"><span>${ico}</span><div><b>${ttl}</b><small>${sub}</small></div></div>${list.length?list.map((a,i)=>tRow(a,i,k)).join(''):'<div class="tag">No agents</div>'}</div>`;
@@ -467,7 +497,8 @@ function monthly(){
       <td class="c">${renderCell(a.raw.appt||0)}</td>
       <td class="c">${renderCell((a.raw.lbrk||0)+(a.raw.lwork||0))}</td>
       <td class="c">${renderCell(a.raw.early||0)}</td>
-      <td class="c" title="Total calls 0–3 sec this month · days with 5 or more: ${a.raw.recv||0}">${tkTot[a.name]?`<span class="${a.raw.recv?'received-high':''}" style="padding:2px 9px;border-radius:6px;font-weight:700">${tkTot[a.name]}</span>`:'<span style="color:var(--mut)">0</span>'}</td>
+      <td class="c" title="Total calls 0–3 sec this month · days with ${LIM.recv} or more: ${a.raw.recv||0}">${tkTot[a.name]?`<span class="${a.raw.recv?'received-high':''}" style="padding:2px 9px;border-radius:6px;font-weight:700">${tkTot[a.name]}</span>`:'<span style="color:var(--mut)">0</span>'}</td>
+      <td class="c">${renderCell(a.raw.hold||0)}</td><td class="c">${renderCell(a.raw.holdt||0)}</td><td class="c" title="Open violations whose note contains 'added'">${renderCell(addN[a.name]||0)}</td>
       <td class="c n">${a.total>0?`<span class="v-badge">${a.total}</span>`:`<span class="ok-badge">0</span>`}</td>
     </tr>`;
   }).join('');
@@ -477,13 +508,14 @@ function monthly(){
   const sumT=Object.assign({},A[selectedAgent]?A[selectedAgent].rawTypes:{});if(tkTot[selectedAgent])sumT.recv=tkTot[selectedAgent];
   const LT=(window.LK_T&&sumT[window.LK_T])?window.LK_T:'';
   const logsF=LT?agentLogs.filter(l=>l.t===LT):agentLogs;
-  const chipsHtml=`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px"><button class="lkc ${LT?'':'on'}" data-lt="">All · ${agentLogs.length}</button>${Object.entries(sumT).filter(x=>x[1]>0).map(x=>`<button class="lkc ${LT===x[0]?'on':''}" data-lt="${x[0]}">${TN[x[0]]||x[0]} ×${x[1]}</button>`).join('')}</div>`;
+  const chipsHtml=`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px"><button class="lkc ${LT?'':'on'}" data-lt="">All · ${agentLogs.length}${addN[selectedAgent]?' · added '+addN[selectedAgent]:''}</button>${Object.entries(sumT).filter(x=>x[1]>0).map(x=>`<button class="lkc ${LT===x[0]?'on':''}" data-lt="${x[0]}">${TN[x[0]]||x[0]} ×${x[1]}${(addT[selectedAgent]||{})[x[0]]?' · added '+addT[selectedAgent][x[0]]:''}</button>`).join('')}</div>`;
   const detailRows=agentLogs.filter(l=>!(window.LK_T&&sumT[window.LK_T])||l.t===window.LK_T).map(l=>`
     <tr style="transition:background 0.2s">
       <td style="padding:6px 12px;border-bottom:1px solid var(--bd);font-weight:500">${l.date}</td>
       <td style="padding:6px 12px;border-bottom:1px solid var(--bd);color:${l.info?'var(--mut)':'var(--pri)'};font-weight:600">${l.type}${l.info?' <span class="tag">info</span>':''}</td>
       <td style="padding:6px 12px;border-bottom:1px solid var(--bd);color:var(--mut);white-space:normal;word-break:break-word">${l.detail}</td>
-    </tr>`).join('')||'<tr><td colspan=3 class="empty" style="padding:20px;text-align:center;color:var(--mut)">No unexcused violations for this agent</td></tr>';
+      <td style="padding:6px 12px;border-bottom:1px solid var(--bd);white-space:normal;word-break:break-word;font-weight:${/added/i.test(l.note||'')?700:400}">${esc(l.note||'')}</td>
+    </tr>`).join('')||'<tr><td colspan=4 class="empty" style="padding:20px;text-align:center;color:var(--mut)">No unexcused violations for this agent</td></tr>';
 
   const dropdownOpts=alphaAgents.map(a=>`<option value="${esc(a.name)}" ${a.name===selectedAgent?'selected':''}>${esc(a.name)}</option>`).join('');
 
@@ -511,7 +543,7 @@ function monthly(){
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">RESTRICTED TIME</th>
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">EARLY LOGOUT</th>
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TALKING (0–3s)</th>
-          <th style="padding:10px 14px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TOTAL REAL VIOLATIONS</th>
+          <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD &gt;3 MIN</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD TOTAL &gt;20 MIN</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">ADDED NOTES</th><th style="padding:10px 14px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TOTAL REAL VIOLATIONS</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -531,6 +563,7 @@ function monthly(){
             <th style="padding:8px 12px;text-align:left;font-size:11px;letter-spacing:.5px">DATE</th>
             <th style="padding:8px 12px;text-align:left;font-size:11px;letter-spacing:.5px">VIOLATION TYPE</th>
             <th style="padding:8px 12px;text-align:left;font-size:11px;letter-spacing:.5px">DETAIL</th>
+            <th style="padding:8px 12px;text-align:left;font-size:11px;letter-spacing:.5px">NOTE</th>
           </tr>
         </thead>
         <tbody>
@@ -632,9 +665,9 @@ const nv=o=>viol(date,o).filter(v=>!exd(date,o.name,v.t)).length;
 const nvForDate=(dt,o)=>viol(dt,o).filter(v=>!exd(dt,o.name,v.t)).length;
 
 const EC={navy:'FF0F1C3F',hd:'FF1E3A8A',pri:'FF1D4ED8',red:'FFFDE8E8',redt:'FFB91C1C',amb:'FFFFF4D6',ambt:'FF92400E',grn:'FFE3F6EA',grnt:'FF15803D',bd:'FFE1E6EF',wh:'FFFFFFFF',mut:'FF6B7791'};
-const RH=['Agent Name','Shift Start','Login Time','First Active','Late Arrival','Emergency','Break Total','Work Total','Call No Ans','Appt. Confirm >2m','Restricted Time','Logout Time','Talking','Status'];
-const RW=[26,12,12,12,13,15,13,13,12,15,22,16,11,12];
-const NC=RH.length,NF=9,FLCOL=[5,6,7,8,9,10,11,13,12]; // visible columns / flag columns (late,emerg,brk,work,cna,appt,restricted)
+const RH=['Agent Name','Shift Start','Login Time','First Active','Late Arrival','Emergency','Break Total','Work Total','Call No Ans','Hold >3m (count)','Hold Total','Appt. Confirm >2m','Restricted Time','Logout Time','Talking','Status'];
+const RW=[26,12,12,12,13,15,13,13,12,13,13,15,22,16,11,12];
+const NC=RH.length,NF=11,FLCOL=[5,6,7,8,9,12,13,15,14,10,11]; // visible columns / flag columns (late,emerg,brk,work,cna,appt,restricted)
 const colL=n=>String.fromCharCode(64+n); // 1->A
 const EF=(o)=>Object.assign({name:'Segoe UI',size:10},o||{});
 const fillOf=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c},bgColor:{argb:c}});
@@ -646,9 +679,9 @@ function repRow(d,o){
   const lv=[['lbrk',o.lbrkV],['lwork',o.lworkV]].filter(x=>x[1]),open=lv.some(x=>!exd(d,o.name,x[0]));
   const rs=[o.lbrkV?'Break '+restrList(o.lbrk,o.lbrkD):'',o.lworkV?'Work '+restrList(o.lwork,o.lworkD):''].filter(Boolean).join(' · ')||'—';
   return{d,vals:[o.name,o.hasLogin?hms(o.shift):'Prev. day',o.hasLogin?hms(o.login):'Prev. day',o.first!=null?hms(o.first):'—',
-    formatDuration(mn(o.late)),o.em.n?o.em.n+' / '+emDur(o.em.s):'0',formatDuration(mn(o.brk)),formatDuration(mn(o.work)),o.cna,o.appt,rs,
+    formatDuration(mn(o.late)),o.em.n?o.em.n+' / '+emDur(o.em.s):'0',formatDuration(mn(o.brk)),formatDuration(mn(o.work)),o.cna,o.holdN,formatDuration(mn(o.holdT)),o.appt,rs,
     formatTimeOut(o.out),rcnt(o),n?n+' open':'Clean'],
-    fl:[f(o.lateV,'late'),f(o.emV,'emerg'),f(o.brkV,'brk'),f(o.workV,'work'),f(o.cna,'cna'),f(o.apptV,'appt'),open?1:(lv.length?2:0),f(o.recvV,'recv'),f(o.earlyV,'early')]}}
+    fl:[f(o.lateV,'late'),f(o.emV,'emerg'),f(o.brkV,'brk'),f(o.workV,'work'),f(o.cna,'cna'),f(o.apptV,'appt'),open?1:(lv.length?2:0),f(o.recvV,'recv'),f(o.earlyV,'early'),f(o.holdV,'hold'),f(o.holdtV,'holdt')]}}
 
 async function collectRows(dates){
   const ms=new Set();[addDays(dates[0],-1),...dates,addDays(dates[dates.length-1],1)].forEach(d=>ms.add(d.slice(0,7)));
@@ -698,7 +731,7 @@ async function exportReport(dates,mode){
     const ls=wb.addWorksheet('Lists');ls.getColumn(1).numFmt='@';ls.getColumn(1).width=14;ls.getCell('A1').value='Dates';ls.getCell('A1').font=EF({bold:true});
     dates.forEach((d,i)=>{ls.getCell(i+2,1).value=dmy(d)});
     const ds=wb.addWorksheet('Data');
-    const DH=['Date',...RH,'Flag Late','Flag Emerg','Flag Break','Flag Work','Flag CNA','Flag Appt','Flag Restricted','Flag Talking','Flag Early','Match','Pos'];
+    const DH=['Date',...RH,'Flag Late','Flag Emerg','Flag Break','Flag Work','Flag CNA','Flag Appt','Flag Restricted','Flag Talking','Flag Early','Flag Hold','Flag Hold Total','Match','Pos'];
     DH.forEach((h,i)=>{const c=ds.getCell(1,i+1);c.value=h;c.font=EF({bold:true,color:{argb:EC.wh}});c.fill=fillOf(i<NC+1?EC.hd:EC.mut);c.alignment={horizontal:'center',vertical:'middle',wrapText:true}});
     ds.getColumn(1).numFmt='@';ds.getColumn(1).width=13;ds.getColumn(2).width=26;for(let i=3;i<MC;i++)ds.getColumn(i).width=13;
     ds.getColumn(MC).hidden=true;ds.getColumn(PC).hidden=true;ds.views=[{state:'frozen',ySplit:1}];
