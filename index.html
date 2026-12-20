@@ -177,7 +177,7 @@ main table th.hl-h{box-shadow:inset 0 -3px 0 #60a5fa}
 <nav id="nav"></nav><div class="hdr-tools"><span id="st"></span><button class="b" id="th">◐ Theme</button><button class="b" id="pw">🔑 Password</button><button class="b" id="so">Sign out</button></div></header>
 <main id="app"></main>
 <script>
-const LIM={grace:300,emerg:180,brk:43*60,work:300,cna:5,hold:180,holdTot:1200,shift:8*3600,appt:120,lastBrk:900,lastWork:300,recv:4,earlyTol:270,fullHr:300};
+const LIM={grace:300,emerg:180,brk:43*60,work:300,cna:5,hold:125,holdTot:1200,shift:8*3600,appt:120,lastBrk:900,lastWork:300,recv:4,earlyTol:270,fullHr:300};
 let S={days:{},idx:{},shifts:{},ex:{},man:{},cfg:{exempt:['Dari Alshammari','Hatem Rashed','Walid Ibrahim','Abdulaziz Jasem','Hawara Abbas']}},tab='dash',date='',month='';const FB_CONFIG={apiKey:"AIzaSyC5wAmajiFgKEAfi4Ay0ZA1QGL-KS4K9zo",authDomain:"performance-control-ab7f9.firebaseapp.com",projectId:"performance-control-ab7f9",storageBucket:"performance-control-ab7f9.firebasestorage.app",messagingSenderId:"599359001764",appId:"1:599359001764:web:8ae96947247d8036b60231"};
 let MEN='',DB=null,ME=null,LOADED={},LOGS=null,USER_ROLE='editor';
 try{const r=localStorage.getItem('pcc_v1');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
@@ -312,7 +312,7 @@ async function importHold(rows,hi,f){
 
 let WANT=null;
 const exOn=v=>v===1||!!(v&&v.e===1);
-const VN={late:'Late arrival',emerg:'Emergency',brk:'Break overrun',work:'Work overrun',cna:'Call No Answer',hold:'Hold >3 min',holdt:'Hold total >20 min',appt:'Appointment confirmation >2 min',lbrk:'Break in last 15 min',lwork:'Work in last 5 min',recv:'Talking 4+ (0–3 sec)',early:'Early logout'};
+const VN={late:'Late arrival',emerg:'Emergency',brk:'Break overrun',work:'Work overrun',cna:'Call No Answer',hold:'Hold >2 min',holdt:'Hold total >20 min',appt:'Appointment confirmation >2 min',lbrk:'Break in last 15 min',lwork:'Work in last 5 min',recv:'Talking 4+ (0–3 sec)',early:'Early logout'};
 function openNote(k){
   const [d,n,t]=k.split('|'),cur=S.ex[k],on=exOn(cur),note=(cur&&cur.n)||'';
   const m=document.createElement('div');m.id='mdl';m.dataset.k=k;m.style.cssText=MS;
@@ -402,7 +402,7 @@ function viol(dt,o){
   if(o.brkV)v.push({t:'brk',l:'Break overrun',v:formatDuration(mn(o.brk-LIM.brk))+' over'});
   if(o.workV)v.push({t:'work',l:'Work overrun',v:formatDuration(mn(o.work-LIM.work))+' over'});
   if(o.cna)v.push({t:'cna',l:'Call No Answer',v:o.cna+' call(s)'});
-  if(o.holdV)v.push({t:'hold',l:'Hold >3 min',v:o.holdN+' call(s): '+o.holdL.join(', ')});
+  if(o.holdV)v.push({t:'hold',l:'Hold >2 min',v:o.holdN+' call(s): '+o.holdL.join(', ')});
   if(o.holdtV)v.push({t:'holdt',l:'Hold total >20 min',v:durFull(o.holdT)});
   if(o.apptV)v.push({t:'appt',l:'Appointment confirmation >2 min',v:o.apptT.length?o.apptT.join(', '):o.appt+' call(s)'});
   if(o.lbrkV)v.push({t:'lbrk',l:'Break in last 15 min',v:restrList(o.lbrk,o.lbrkD)});
@@ -410,7 +410,7 @@ function viol(dt,o){
   if(o.earlyV)v.push({t:'early',l:'Early logout',v:'left '+hms(o.out)+' · shift ends '+hms(o.shift+LIM.shift)+' ('+durFull(o.shift+LIM.shift-o.out)+' early)'});
   if(o.recvV)v.push({t:'recv',l:'Talking '+LIM.recv+'+ (0–3 sec)',v:rcnt(o)+' calls'+(o.rt.length?': '+o.rt.join(', '):'')});
   return v}
-const TY=[['late','Late'],['emerg','Emergency'],['brk','Break'],['work','Work'],['cna','Call No Answer'],['hold','Hold >3 min'],['holdt','Hold total >20 min'],['appt','Appointment'],['lbrk','Break last 15'],['lwork','Work last 5'],['recv','Talking (0–3 sec)'],['early','Early logout']];
+const TY=[['late','Late'],['emerg','Emergency'],['brk','Break'],['work','Work'],['cna','Call No Answer'],['hold','Hold >2 min'],['holdt','Hold total >20 min'],['appt','Appointment'],['lbrk','Break last 15'],['lwork','Work last 5'],['recv','Talking (0–3 sec)'],['early','Early logout']];
 
 const emDur=g=>g<60?g+' sec':formatDuration(mn(g));
 const emTxt=o=>o.em.n?o.em.n+' / '+emDur(o.em.s):'0';
@@ -460,8 +460,8 @@ function dash(){
   <div class="k"><b>${ct(o=>o.lateV)}</b><span>Late arrivals</span></div>
   <div class="k"><b>${ct(o=>o.emV)}</b><span>Emergency</span></div>
   <div class="k"><b>${ct(o=>o.brkV)}</b><span>Break overruns</span></div>
-  <div class="k"><b>${tv}</b><span>Open violations</span></div><div class="k"><b>${ex}</b><span>Excused</span></div><div class="k"><b>${rs.reduce((a,o)=>a+rcnt(o),0)}</b><span>Talking (0–3 sec)</span></div><div class="k"><b>${ct(o=>o.apptV)}</b><span>Appointment >2 min</span></div><div class="k"><b>${ct(o=>o.holdV)}</b><span>Hold >3 min</span></div><div class="k"><b>${ct(o=>o.holdtV)}</b><span>Hold total >20 min</span></div><div class="k"><b>${ct(o=>o.lbrkV||o.lworkV)}</b><span>Restricted time</span></div></div>
-  <div class="card" style="overflow:visible"><table class="dt"><thead><tr><th>Agent</th><th></th><th>Shift start</th><th>Login</th><th>First active</th><th>Late</th><th>Emergency (count/time)</th><th>Break total</th><th>Work total</th><th>Call no answer</th><th title="Number of calls with hold longer than 3 min">Hold &gt;3 min (count)</th><th title="Total hold time above 20 min">Hold total (&gt;20 min)</th><th>Appt. confirm &gt;2 min</th><th title="Break in the last 15 min or Work in the last 5 min of the shift">Restricted time</th><th>Logout time</th><th class="c">Talking</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`}
+  <div class="k"><b>${tv}</b><span>Open violations</span></div><div class="k"><b>${ex}</b><span>Excused</span></div><div class="k"><b>${rs.reduce((a,o)=>a+rcnt(o),0)}</b><span>Talking (0–3 sec)</span></div><div class="k"><b>${ct(o=>o.apptV)}</b><span>Appointment >2 min</span></div><div class="k"><b>${ct(o=>o.holdV)}</b><span>Hold >2 min</span></div><div class="k"><b>${ct(o=>o.holdtV)}</b><span>Hold total >20 min</span></div><div class="k"><b>${ct(o=>o.lbrkV||o.lworkV)}</b><span>Restricted time</span></div></div>
+  <div class="card" style="overflow:visible"><table class="dt"><thead><tr><th>Agent</th><th></th><th>Shift start</th><th>Login</th><th>First active</th><th>Late</th><th>Emergency (count/time)</th><th>Break total</th><th>Work total</th><th>Call no answer</th><th title="Number of calls with hold longer than 2 min 5 sec">Hold &gt;2:05 (count)</th><th title="Total hold time above 20 min">Hold total (&gt;20 min)</th><th>Appt. confirm &gt;2 min</th><th title="Break in the last 15 min or Work in the last 5 min of the shift">Restricted time</th><th>Logout time</th><th class="c">Talking</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></div>`}
 
 function monthly(){
   const ds=daysIn(month);
@@ -497,7 +497,7 @@ function monthly(){
   const alphaAgents=[...sortedAgents].sort((a,b)=>a.name.localeCompare(b.name));
 
   const mxV=Math.max(1,...sortedAgents.map(a=>a.total));
-  const TN={late:'Late',brk:'Break',work:'Work',hold:'Hold >3 min',holdt:'Hold total >20 min',cna:'CNA',emerg:'Emergency',appt:'Appt.',lbrk:'Break last 15',lwork:'Work last 5',recv:'Talking (0–3 sec)',early:'Early logout'};
+  const TN={late:'Late',brk:'Break',work:'Work',hold:'Hold >2 min',holdt:'Hold total >20 min',cna:'CNA',emerg:'Emergency',appt:'Appt.',lbrk:'Break last 15',lwork:'Work last 5',recv:'Talking (0–3 sec)',early:'Early logout'};
   const why=a=>Object.entries(a.raw).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>(TN[x[0]]||x[0])+' ×'+x[1]).join(' · ')||'No violations';
   const tRow=(a,i,k)=>`<div class="tp-row"><span class="tp-rank ${k}">${k==='best'?['🥇','🥈','🥉'][i]:i+1}</span><div class="tp-main"><div class="tp-nm">${esc(a.name)}</div><div class="tp-sub">${why(a)}</div><div class="tp-bar"><i class="${k}" style="width:${a.total?Math.max(6,a.total/mxV*100):0}%"></i></div></div><div class="tp-cnt ${k}">${a.total}</div></div>`;
   const tCard=(k,ico,ttl,sub,list)=>`<div class="tp-card ${k}"><div class="tp-hd"><span>${ico}</span><div><b>${ttl}</b><small>${sub}</small></div></div>${list.length?list.map((a,i)=>tRow(a,i,k)).join(''):'<div class="tag">No agents</div>'}</div>`;
@@ -561,7 +561,7 @@ function monthly(){
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">RESTRICTED TIME</th>
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">EARLY LOGOUT</th>
           <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TALKING (0–3s)</th>
-          <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD &gt;3 MIN</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD TOTAL &gt;20 MIN</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">ADDED NOTES</th><th style="padding:10px 14px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TOTAL REAL VIOLATIONS</th>
+          <th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD &gt;2:05</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">HOLD TOTAL &gt;20 MIN</th><th style="padding:10px 10px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">ADDED NOTES</th><th style="padding:10px 14px;text-align:center;font-size:11px;letter-spacing:.4px;color:#ffffff;background:#0f1c3f;">TOTAL REAL VIOLATIONS</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -683,7 +683,7 @@ const nv=o=>viol(date,o).filter(v=>!exd(date,o.name,v.t)).length;
 const nvForDate=(dt,o)=>viol(dt,o).filter(v=>!exd(dt,o.name,v.t)).length;
 
 const EC={navy:'FF0F1C3F',hd:'FF1E3A8A',pri:'FF1D4ED8',red:'FFFDE8E8',redt:'FFB91C1C',amb:'FFFFF4D6',ambt:'FF92400E',grn:'FFE3F6EA',grnt:'FF15803D',bd:'FFE1E6EF',wh:'FFFFFFFF',mut:'FF6B7791'};
-const RH=['Agent Name','Shift Start','Login Time','First Active','Late Arrival','Emergency','Break Total','Work Total','Call No Ans','Hold >3m (count)','Hold Total','Appt. Confirm >2m','Restricted Time','Logout Time','Talking','Status'];
+const RH=['Agent Name','Shift Start','Login Time','First Active','Late Arrival','Emergency','Break Total','Work Total','Call No Ans','Hold >2:05 (count)','Hold Total','Appt. Confirm >2m','Restricted Time','Logout Time','Talking','Status'];
 const RW=[26,12,12,12,13,15,13,13,12,13,13,15,22,16,11,12];
 const NC=RH.length,NF=11,FLCOL=[5,6,7,8,9,12,13,15,14,10,11]; // visible columns / flag columns (late,emerg,brk,work,cna,appt,restricted)
 const colL=n=>String.fromCharCode(64+n); // 1->A
